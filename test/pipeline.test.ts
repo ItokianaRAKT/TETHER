@@ -66,3 +66,43 @@ test("reports an invalid config as a failing check", async () => {
   assert.equal(check.conclusion, "failure");
   assert.match(check.output.summary, /Invalid .tether.yml/);
 });
+
+const MULTI = `
+mode: multi-repo
+backend: { repo: acme/mono, paths: ["api/**"] }
+frontend: { repo: other-org/web, paths: ["src/**"] }
+`;
+
+/** Multi-repo PR on acme/mono whose frontend lives in another org. */
+function multiRepoRoutes(extra: Record<string, () => unknown> = {}) {
+  return {
+    "GET /repos/acme/mono/contents/.tether.yml": () => MULTI,
+    "GET /repos/acme/mono/pulls/7/files": () => [{ filename: "api/routes.ts" }],
+    "GET /repos/acme/mono/git/trees/abc123": () => ({ tree: [{ path: "api/routes.ts", type: "blob" }] }),
+    "GET /repos/acme/mono/contents/api/routes.ts": () => `router.get("/users", list);`,
+    "GET /repos/other-org/web": () => ({ default_branch: "main" }),
+    "GET /repos/other-org/web/git/trees/main": () => ({ tree: [{ path: "src/api.ts", type: "blob" }] }),
+    "GET /repos/other-org/web/contents/src/api.ts": () => `api.get("/users");`,
+    "GET /repos/acme/mono/issues/7/comments": () => [],
+    "POST /repos/acme/mono/check-runs": () => ({ id: 1 }),
+    "POST /repos/acme/mono/issues/7/comments": () => ({ id: 2 }),
+    ...extra,
+  };
+}
+
+test("multi-repo: reads a remote repo with its own installation's token", async () => {
+  const { probot, calls } = await bootApp(multiRepoRoutes({ "GET /repos/other-org/web/installation": () => ({ id: 2 }) }));
+  await probot.receive(pullRequestEvent());
+  assert.ok(calls.some((c) => c.path === "/app/installations/2/access_tokens"));
+  const check = calls.find((c) => c.path === "/repos/acme/mono/check-runs")?.body as { conclusion: string };
+  assert.equal(check.conclusion, "success");
+});
+
+test("multi-repo: falls back to the event's token when the remote repo has no installation", async () => {
+  const { probot, calls } = await bootApp(multiRepoRoutes());
+  await probot.receive(pullRequestEvent());
+  assert.ok(calls.some((c) => c.path === "/repos/other-org/web/installation"));
+  assert.ok(!calls.some((c) => c.path === "/app/installations/2/access_tokens"));
+  const check = calls.find((c) => c.path === "/repos/acme/mono/check-runs")?.body as { conclusion: string };
+  assert.equal(check.conclusion, "success");
+});

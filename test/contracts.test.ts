@@ -45,3 +45,31 @@ test("multi-repo: reads the remote side at its default branch", async () => {
   assert.equal(contracts.backend[0]?.content, "back");
   assert.equal(contracts.frontend[0]?.content, "front");
 });
+
+test("multi-repo: reads the remote side with the client authFor resolves", async () => {
+  // The event's installation cannot see acme-front/web: only the resolved client can.
+  const event = fakeOctokit({
+    "GET /repos/acme/api/git/trees/abc": tree("src/routes.ts"),
+    "GET /repos/acme/api/contents/src/routes.ts": () => "back",
+  }) as unknown as Octokit;
+  const remote = fakeOctokit({
+    "GET /repos/acme-front/web": () => ({ default_branch: "main" }),
+    "GET /repos/acme-front/web/git/trees/main": tree("src/api.ts"),
+    "GET /repos/acme-front/web/contents/src/api.ts": () => "front",
+  }) as unknown as Octokit;
+  const asked: string[] = [];
+
+  const contracts = await fetchContracts(
+    event,
+    {
+      mode: "multi-repo",
+      backend: { repo: "acme/api", paths: ["src/**"] },
+      frontend: { repo: "acme-front/web", paths: ["src/**"] },
+    },
+    { owner: "acme", repo: "api", headSha: "abc" },
+    async (owner, repo) => (asked.push(`${owner}/${repo}`), remote),
+  );
+  assert.deepEqual(asked, ["acme-front/web"]);
+  assert.equal(contracts.backend[0]?.content, "back");
+  assert.equal(contracts.frontend[0]?.content, "front");
+});

@@ -86,7 +86,7 @@ Then:
 
 1. Create the app and copy its **App ID** to `APP_ID` in `.env`.
 2. Generate a **private key**, save the `.pem` file in the project folder and set `PRIVATE_KEY_PATH` (`.pem` files are git-ignored).
-3. **Install** the app on the repository (or both repositories in multi-repo mode).
+3. **Install** the app on the repository (or both repositories in multi-repo mode, even across organizations: each remote repo is read with its own installation's token).
 
 ### 3. Run it
 
@@ -147,7 +147,7 @@ An invalid `.tether.yml` produces a failing Check Run that explains the problem.
 
 ```bash
 npm test           # unit and end-to-end tests (node:test via tsx)
-npm run typecheck  # strict TypeScript check
+npm run typecheck  # strict TypeScript check of src/ and test/
 npm run build      # compile to dist/
 ```
 
@@ -176,4 +176,4 @@ To block breaking merges, make the **Tether** check required in your branch prot
 
 ## License
 
-MIT
+MIT, see [LICENSE](LICENSE).
