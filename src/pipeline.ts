@@ -4,6 +4,7 @@ import { analyze } from "./analyzer/index.js";
 import { llmSettings } from "./analyzer/llm.js";
 import { fetchContracts } from "./contracts.js";
 import { relevantFiles, type ChangedFile } from "./diff.js";
+import { conclusionOf, publishCheckRun, renderReport, upsertComment } from "./reporter.js";
 
 /**
  * Everything the pipeline needs, extracted from either a pull_request or a
@@ -25,7 +26,15 @@ export async function runTether(target: Target): Promise<void> {
   const { octokit, log, owner, repo, headSha } = target;
 
   // 1. Config: no `.tether.yml` means the repo did not opt in, so stay silent.
-  const config = await loadConfig(octokit, owner, repo, headSha);
+  let config;
+  try {
+    config = await loadConfig(octokit, owner, repo, headSha);
+  } catch (error) {
+    // The repo opted in but the file is broken: say so where the author looks.
+    const message = `Invalid .tether.yml: ${(error as Error).message}`;
+    await publishCheckRun(octokit, owner, repo, headSha, "failure", "Invalid configuration", message);
+    return;
+  }
   if (!config) {
     log.debug("No .tether.yml, skipping");
     return;
@@ -44,4 +53,13 @@ export async function runTether(target: Target): Promise<void> {
   const contracts = await fetchContracts(octokit, config, { owner, repo, headSha });
   const analysis = await analyze(contracts, touched, llmSettings());
   log.info(`Tether found ${analysis.issues.length} issue(s)`);
+
+  // 4. Report: Check Run on the commit, plus a single living comment on PRs.
+  const report = renderReport(analysis, touched);
+  const conclusion = conclusionOf(analysis);
+  const title = conclusion === "success" ? "Contracts are consistent" : "Contract mismatch detected";
+  await publishCheckRun(octokit, owner, repo, headSha, conclusion, title, report);
+  if (target.pullNumber !== undefined) {
+    await upsertComment(octokit, owner, repo, target.pullNumber, report);
+  }
 }
