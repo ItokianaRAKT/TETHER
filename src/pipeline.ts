@@ -1,0 +1,39 @@
+import type { Context } from "probot";
+import { loadConfig, type Octokit } from "./config.js";
+import { relevantFiles } from "./diff.js";
+
+/**
+ * Everything the pipeline needs, extracted from either a pull_request or a
+ * push event. Why this shape: the steps after the webhook do not care which
+ * event fired, so the event-specific code stays in index.ts.
+ */
+export interface Target {
+  octokit: Octokit;
+  log: Context["log"];
+  owner: string;
+  repo: string;
+  headSha: string;
+  /** Lazy so we only call the API once we know the repo opted in. */
+  listChangedFiles: () => Promise<string[]>;
+  pullNumber?: number;
+}
+
+export async function runTether(target: Target): Promise<void> {
+  const { octokit, log, owner, repo, headSha } = target;
+
+  // 1. Config: no `.tether.yml` means the repo did not opt in, so stay silent.
+  const config = await loadConfig(octokit, owner, repo, headSha);
+  if (!config) {
+    log.debug("No .tether.yml, skipping");
+    return;
+  }
+
+  // 2. Diff: stop early, without any noise, when no contract path changed.
+  const touched = relevantFiles(await target.listChangedFiles(), config, `${owner}/${repo}`);
+  if (touched.length === 0) {
+    log.debug("No contract file changed, skipping");
+    return;
+  }
+
+  log.info(`Contract files changed: ${touched.join(", ")}`);
+}
