@@ -1,6 +1,6 @@
 import type { Context } from "probot";
 import { loadConfig, type Octokit } from "./config.js";
-import { relevantFiles } from "./diff.js";
+import { relevantFiles, type ChangedFile } from "./diff.js";
 
 /**
  * Everything the pipeline needs, extracted from either a pull_request or a
@@ -14,7 +14,7 @@ export interface Target {
   repo: string;
   headSha: string;
   /** Lazy so we only call the API once we know the repo opted in. */
-  listChangedFiles: () => Promise<string[]>;
+  listChangedFiles: () => Promise<ChangedFile[]>;
   pullNumber?: number;
 }
 
@@ -35,5 +35,5 @@ export async function runTether(target: Target): Promise<void> {
     return;
   }
 
-  log.info(`Contract files changed: ${touched.join(", ")}`);
+  log.info(`Contract files changed: ${touched.map((f) => f.path).join(", ")}`);
 }
