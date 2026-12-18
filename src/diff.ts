@@ -1,6 +1,12 @@
 import { matchesGlob } from "node:path";
 import type { Octokit, Side, TetherConfig } from "./config.js";
 
+/** A changed file; `patch` is the unified diff, absent for push events and binary files. */
+export interface ChangedFile {
+  path: string;
+  patch?: string;
+}
+
 /**
  * List every file touched by a pull request.
  * Why paginate: the endpoint returns 30 files per page by default, and a
@@ -11,7 +17,7 @@ export async function getPullRequestFiles(
   owner: string,
   repo: string,
   pullNumber: number,
-): Promise<string[]> {
+): Promise<ChangedFile[]> {
   const files = await octokit.paginate(octokit.rest.pulls.listFiles, {
     owner,
     repo,
@@ -19,7 +25,10 @@ export async function getPullRequestFiles(
     per_page: 100,
   });
   // A renamed file touches both its old and its new path.
-  return files.flatMap((f) => (f.previous_filename ? [f.filename, f.previous_filename] : [f.filename]));
+  return files.flatMap((f) => {
+    const file: ChangedFile = f.patch ? { path: f.filename, patch: f.patch } : { path: f.filename };
+    return f.previous_filename ? [file, { path: f.previous_filename }] : [file];
+  });
 }
 
 /**
@@ -28,9 +37,9 @@ export async function getPullRequestFiles(
  */
 export function getPushFiles(
   commits: ReadonlyArray<{ added?: string[]; modified?: string[]; removed?: string[] }>,
-): string[] {
+): ChangedFile[] {
   const files = commits.flatMap((c) => [...(c.added ?? []), ...(c.modified ?? []), ...(c.removed ?? [])]);
-  return [...new Set(files)];
+  return [...new Set(files)].map((path) => ({ path }));
 }
 
 /**
@@ -52,7 +61,7 @@ export function matchesAny(file: string, patterns: string[]): boolean {
  * The changed files that touch a contract path. An empty result means the
  * event is irrelevant and Tether should stop without posting anything.
  */
-export function relevantFiles(changed: string[], config: TetherConfig, fullName: string): string[] {
+export function relevantFiles(changed: ChangedFile[], config: TetherConfig, fullName: string): ChangedFile[] {
   const patterns = localSides(config, fullName).flatMap((side) => side.paths);
-  return changed.filter((file) => matchesAny(file, patterns));
+  return changed.filter((file) => matchesAny(file.path, patterns));
 }

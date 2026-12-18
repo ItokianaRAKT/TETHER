@@ -1,6 +1,9 @@
 import type { Context } from "probot";
 import { loadConfig, type Octokit } from "./config.js";
-import { relevantFiles } from "./diff.js";
+import { analyze } from "./analyzer/index.js";
+import { llmSettings } from "./analyzer/llm.js";
+import { fetchContracts } from "./contracts.js";
+import { relevantFiles, type ChangedFile } from "./diff.js";
 
 /**
  * Everything the pipeline needs, extracted from either a pull_request or a
@@ -14,7 +17,7 @@ export interface Target {
   repo: string;
   headSha: string;
   /** Lazy so we only call the API once we know the repo opted in. */
-  listChangedFiles: () => Promise<string[]>;
+  listChangedFiles: () => Promise<ChangedFile[]>;
   pullNumber?: number;
 }
 
@@ -35,5 +38,10 @@ export async function runTether(target: Target): Promise<void> {
     return;
   }
 
-  log.info(`Contract files changed: ${touched.join(", ")}`);
+  log.info(`Contract files changed: ${touched.map((f) => f.path).join(", ")}`);
+
+  // 3. Analysis: compare the full contract surface of both sides.
+  const contracts = await fetchContracts(octokit, config, { owner, repo, headSha });
+  const analysis = await analyze(contracts, touched, llmSettings());
+  log.info(`Tether found ${analysis.issues.length} issue(s)`);
 }
