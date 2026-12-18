@@ -1,5 +1,8 @@
 import type { Context } from "probot";
 import { loadConfig, type Octokit } from "./config.js";
+import { analyze } from "./analyzer/index.js";
+import { llmSettings } from "./analyzer/llm.js";
+import { fetchContracts } from "./contracts.js";
 import { relevantFiles, type ChangedFile } from "./diff.js";
 
 /**
@@ -36,4 +39,9 @@ export async function runTether(target: Target): Promise<void> {
   }
 
   log.info(`Contract files changed: ${touched.map((f) => f.path).join(", ")}`);
+
+  // 3. Analysis: compare the full contract surface of both sides.
+  const contracts = await fetchContracts(octokit, config, { owner, repo, headSha });
+  const analysis = await analyze(contracts, touched, llmSettings());
+  log.info(`Tether found ${analysis.issues.length} issue(s)`);
 }
